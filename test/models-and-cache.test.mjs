@@ -2,10 +2,13 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import * as fsp from "node:fs/promises";
+import { statSync } from "node:fs";
+import * as http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import codebuddyExtension from "../src/index.ts";
 import { remoteModelToPi, modelSupportsImages } from "../src/models.ts";
-import { readCachedConfig, writeCachedConfig } from "../src/model-cache.ts";
+import { getModelCachePath, readCachedConfig, writeCachedConfig } from "../src/model-cache.ts";
 
 test("图片模型附加 inputLimits 与 promptCache，且保留 deepseek 兜底", () => {
   const explicitImg = remoteModelToPi({
@@ -91,6 +94,87 @@ test("model-cache v2 持久化原始 RemoteConfig 并忽略 v1 旧缓存", async
     assert.ok(mapped[0].inputLimits?.images);
     assert.deepEqual(mapped[0].promptCache, { short: 300, long: 3600 });
   } finally {
+    await fsp.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("PI_CODING_AGENT_DIR 在模块加载后设置时，缓存与快照路径仍动态跟随", async () => {
+  const dir = await fsp.mkdtemp(join(tmpdir(), "cb-agent-dir-"));
+  const prevAgentDir = process.env.PI_CODING_AGENT_DIR;
+  const prevEndpoint = process.env.CODEBUDDY_ENDPOINT;
+  const prevAuth = process.env.CODEBUDDY_AUTH;
+  let seenAuth = "";
+
+  const server = http.createServer((req, res) => {
+    if (req.url === "/v3/config") {
+      seenAuth = String(req.headers.authorization || "");
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        code: 0,
+        data: {
+          agents: [{ name: "craft", models: ["isolated-m1"] }],
+          models: [{ id: "isolated-m1", name: "Isolated M1", credits: "x0.5" }],
+          modelPromotions: [],
+        },
+      }));
+      return;
+    }
+    if (req.url === "/v2/plugin/auth/token/refresh") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        code: 0,
+        data: { accessToken: "new-tok", refreshToken: "new-ref", expiresIn: 3600 },
+      }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const addr = server.address();
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    process.env.PI_CODING_AGENT_DIR = dir;
+    process.env.CODEBUDDY_ENDPOINT = baseUrl;
+    process.env.CODEBUDDY_AUTH = "oauth";
+
+    // 1. model-cache 动态跟随 PI_CODING_AGENT_DIR
+    assert.equal(getModelCachePath(), join(dir, "codebuddy-models-cache.json"));
+
+    // 2. 预置隔离目录下的 codebuddy-auth.json，验证扩展启动加载 + 写入 v2 缓存 + refreshToken 写回隔离快照
+    const authPath = join(dir, "codebuddy-auth.json");
+    await fsp.writeFile(
+      authPath,
+      JSON.stringify({ access: "init-tok", refresh: "init-ref", expires: Date.now() + 60_000 }),
+      "utf8",
+    );
+
+    const registered = [];
+    const mockPi = {
+      registerProvider(id, def) { registered.push({ id, def }); },
+      on() {},
+    };
+    await codebuddyExtension(mockPi);
+
+    assert.equal(seenAuth, "Bearer init-tok");
+    const cached = await readCachedConfig();
+    assert.equal(cached?.models[0]?.id, "isolated-m1");
+    assert.equal(registered.at(-1)?.def.models[0]?.name, "Isolated M1 · 0.5分");
+
+    await registered.at(-1).def.oauth.refreshToken({ access: "init-tok", refresh: "init-ref", expires: 0 });
+    const updatedSnap = JSON.parse(await fsp.readFile(authPath, "utf8"));
+    assert.equal(updatedSnap.access, "new-tok");
+    assert.equal(updatedSnap.refresh, "new-ref");
+    assert.equal(statSync(authPath).mode & 0o777, 0o600);
+  } finally {
+    if (prevAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = prevAgentDir;
+    if (prevEndpoint === undefined) delete process.env.CODEBUDDY_ENDPOINT;
+    else process.env.CODEBUDDY_ENDPOINT = prevEndpoint;
+    if (prevAuth === undefined) delete process.env.CODEBUDDY_AUTH;
+    else process.env.CODEBUDDY_AUTH = prevAuth;
+    await new Promise((resolve) => server.close(resolve));
     await fsp.rm(dir, { recursive: true, force: true });
   }
 });

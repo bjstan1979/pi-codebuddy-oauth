@@ -11,7 +11,7 @@
 //   opencode chat.headers       → wrapper 内 options.headers（provider 边界清晰，事件无 provider 信息）
 //   opencode config（模型发现） → registerProvider.models + 登录/启动后主动发现重注册
 //   opencode auth.methods       → registerProvider.oauth.login / refreshToken（Pi 原生 /login）
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { OAuthCredentials, OAuthLoginCallbacks, RefreshModelsContext } from "@earendil-works/pi-ai";
 import { getConfig, resolveServerUrl, PROVIDER_ID, CHAT_COMPLETIONS_PATH, POLL_TOTAL_TIMEOUT_MS, DEFAULT_EXPIRES_MS, DISCOVERY_CACHE_TTL_MS } from "./config.js";
 import { createLogger } from "./log.js";
@@ -27,9 +27,7 @@ import { fetchRemoteConfig, remoteModelToPi, DEFAULT_MODEL, DiscoveryCache, type
 import { priceStatusForModel, type RemotePromotion } from "./pricing.js";
 import { readCachedConfig, writeCachedConfig } from "./model-cache.js";
 import * as fs from "fs/promises";
-import { homedir } from "os";
 import { join, dirname } from "path";
-import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
 
 export default async function codebuddyExtension(pi: ExtensionAPI) {
   const cfg = getConfig();
@@ -41,15 +39,16 @@ export default async function codebuddyExtension(pi: ExtensionAPI) {
     fetchFn: (token, signal) => fetchRemoteConfig(token, server, signal),
   });
 
-  // --- token 快照（~/.pi/agent/codebuddy-auth.json）---
+  // --- token 快照（getAgentDir()/codebuddy-auth.json）---
   // Pi CredentialStore 不对扩展暴露读取接口；login/refresh 全部经过本扩展，
   // 顺手落一份独立快照供请求时读取。真实凭据源仍是 Pi auth.json（由 Pi 自动持久化）。
-  const snapshotPath = join(homedir(), CONFIG_DIR_NAME || ".pi", "agent", "codebuddy-auth.json");
+  // 每次读写动态调 getAgentDir()，不在模块加载时缓存，兼容 --agent-dir / PI_CODING_AGENT_DIR。
+  const getSnapshotPath = () => join(getAgentDir(), "codebuddy-auth.json");
   const syncSnapshot: { value: OAuthCredentials | undefined } = { value: undefined };
 
   async function loadSnapshot(): Promise<void> {
     try {
-      const raw = await fs.readFile(snapshotPath, "utf8");
+      const raw = await fs.readFile(getSnapshotPath(), "utf8");
       const o = JSON.parse(raw) as Partial<OAuthCredentials>;
       if (typeof o.access === "string" && o.access) {
         syncSnapshot.value = { access: o.access, refresh: o.refresh ?? "", expires: o.expires ?? 0 };
@@ -60,6 +59,7 @@ export default async function codebuddyExtension(pi: ExtensionAPI) {
 
   async function persistSnapshot(cred: OAuthCredentials): Promise<void> {
     syncSnapshot.value = cred;
+    const snapshotPath = getSnapshotPath();
     try {
       await fs.mkdir(dirname(snapshotPath), { recursive: true });
       // 原子写（tmp + rename）：与 model-cache 一致，避免崩溃/并发读到半截 JSON。
