@@ -8,7 +8,6 @@
 import type { AuthState } from "./auth-state.js";
 import type { CodeBuddyConfig } from "./config.js";
 import type { Logger } from "./log.js";
-import type { TokenPair } from "./auth-flow.js";
 
 export type AuthFetchDeps = {
   getAuth: () => Promise<AuthState | null>;
@@ -54,7 +53,7 @@ export function createAuthFetch(deps: AuthFetchDeps) {
 
     const doRequest = async (a: AuthState) => {
       const headers = new Headers(init.headers as HeadersInit);
-      const identity = a.type === "oauth" ? resolveIdentity(decodeJwtPayload(a.access), cfg) : { tenantId:"", enterpriseId:"", userId:"" };
+      const identity = a.type === "oauth" ? identityFor(a.access) : { tenantId:"", enterpriseId:"", userId:"" };
       for (const [k,v] of Object.entries(buildAuthHeaders(a, identity))) headers.set(k, v);
       let body: BodyInit | null | undefined = init.body as BodyInit;
       // 仅处理字符串 JSON body；其他类型（Stream/FormData/Blob）跳过解析直接透传

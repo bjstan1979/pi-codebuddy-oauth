@@ -1,17 +1,19 @@
 {
   "name": "pi-codebuddy-oauth",
-  "version": "0.1.5",
+  "version": "0.1.5-local.2",
   "description": "Pi extension that registers CodeBuddy (IOA) as an OpenAI-compatible HTTP provider with OAuth/API-key auth",
   "license": "MIT",
   "type": "module",
   "main": "src/index.ts",
   "files": [
     "src",
+    "test",
+    "tsconfig.json",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
-    "test": "vitest run",
+    "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
   "pi": {

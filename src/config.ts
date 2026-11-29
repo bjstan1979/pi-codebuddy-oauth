@@ -18,7 +18,7 @@ export const POLL_TIMEOUT_MS = 8000;
 export const POLL_TOTAL_TIMEOUT_MS = 10*60*1000;
 export const AUTH_STATE_TIMEOUT_MS = 5000;
 export const REFRESH_TIMEOUT_MS = 5000;
-export const REFRESH_SKEW_MS = 5*60*1000;
+// REFRESH_SKEW_MS 已删：预刷新改由 Pi 原生 resolveStoredOAuth（5min skew + 双检锁）托管。
 export const DEFAULT_EXPIRES_MS = 24*60*60*1000;
 export const DISCOVERY_CACHE_TTL_MS = 5*60*1000;
 
@@ -37,6 +37,10 @@ function num(v: string | undefined, d: number): number {
   return Number.isFinite(n) && n >= 0 ? n : d;
 }
 
+// 退避表只有 4 档（1s/4s/10s/25s），超过后一律 25s 无限重发；因此把用户配置钳到表长，
+// 否则 CODEBUDDY_TRANSIENT_400_RETRIES=200 会让一次请求阻塞约 80 分钟。
+const MAX_TRANSIENT_400_RETRIES = 4;
+
 export function getConfig(): CodeBuddyConfig {
   return {
     endpoint: process.env.CODEBUDDY_ENDPOINT || "",
@@ -49,7 +53,7 @@ export function getConfig(): CodeBuddyConfig {
     enterpriseId: process.env.CODEBUDDY_ENTERPRISE_ID || "",
     userId: process.env.CODEBUDDY_USER_ID || "",
     apiKey: process.env.CODEBUDDY_API_KEY || "",
-    transient400Retries: num(process.env.CODEBUDDY_TRANSIENT_400_RETRIES, 4),
+    transient400Retries: Math.min(num(process.env.CODEBUDDY_TRANSIENT_400_RETRIES, MAX_TRANSIENT_400_RETRIES), MAX_TRANSIENT_400_RETRIES),
     platform: PLATFORM, appVersion: APP_VERSION, ideName: IDE_NAME, ideType: IDE_TYPE, ideVersion: IDE_VERSION,
     domain: DOMAIN_DEFAULT, product: PRODUCT, agentIntent: AGENT_INTENT, envId: ENV_ID,
   };

@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "component": "pi-codebuddy-oauth",
+  "kind": "local-modified-npm-package",
+  "upstream": {
+    "name": "pi-codebuddy-oauth",
+    "version": "0.1.5",
+    "integrity": "sha512-BDVFuhhqQzDCfJXslEzKfYH90x95/2beNxr55c3gq/ZxlqPZG1yAXHchrbaGv5R7KrA9RJSdSBixmRNN8N0f0A==",
+    "registry": "https://registry.npmjs.org"
+  },
+  "local_version": "0.1.5-local.2",
+  "delta": {
+    "files_changed": [
+      "auth-fetch.ts",
+      "auth-state.ts",
+      "config.ts",
+      "fetch-json.ts",
+      "index.ts",
+      "model-cache.ts",
+      "models.ts",
+      "stream.ts"
+    ],
+    "insertions": 89,
+    "deletions": 56,
+    "nature": "hand-maintained fixes (TTL discovery cache, TokenPair typing, config expansion); + local.2: TranscriptContext 类型契约、identity 记忆化接线、transient400Retries 钳位、死代码清理、bun 回归测试"
+  },
+  "captured_from": "/home/stan/.pi/agent/npm/node_modules/pi-codebuddy-oauth (WSL, mtime 2026-10-03 10:05)",
+  "promoted_at": "2026-10-03",
+  "local_changes_0_1_5_local_2": {
+    "tsconfig.json": "新增：strict + nodenext + types:[\"node\"]，使 npm run typecheck 可用",
+    "node_modules": "仅 3 个符号链接（pi-ai / pi-coding-agent / @types）指向宿主与运行时，16K，无全量安装",
+    "src/stream.ts": "Context -> TranscriptContext（pi 1.4.0 的 brand 类型，原代码在类型层面绕过 normalizeContext 保证）",
+    "src/auth-fetch.ts": "identityFor 记忆化真正接线（原先定义了却未调用）；删除未使用的 TokenPair import",
+    "src/config.ts": "transient400Retries 钳到退避表长度 4；删除残留死常量 REFRESH_SKEW_MS",
+    "test/": "新增 2 个 bun 测试文件 12 个用例（DiscoveryCache 回归点 + auth-fetch 拦截器契约）",
+    "scripts": "test -> bun test（原 vitest 从未安装，npm test 一直失败）"
+  },
+  "verified_at": "2026-11-01",
+  "verification": [
+    "npm run typecheck exit 0（含 --noUnusedLocals）",
+    "npm test / bun test 12 pass 0 fail",
+    "pi -p --model codebuddy/deepseek-v4.1-flash 真实调用返回「可用」",
+    "pi --list-models 识别 18 个 codebuddy 模型"
+  ]
+}
